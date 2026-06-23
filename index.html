@@ -211,10 +211,10 @@
     ].join('\r\n');
 
     /* ── Input handler ── */
-    term.onKey(({ key, domEvent }) => {
+    term.onData(data => {
       if (busy) {
         // Allow Ctrl+C to cancel
-        if (domEvent.ctrlKey && domEvent.keyCode === 67) {
+        if (data === '\x03') { // Ctrl+C
           term.writeln('^C');
           busy = false;
           lineBuffer = '';
@@ -223,10 +223,7 @@
         return;
       }
 
-      const printable = !domEvent.altKey && !domEvent.ctrlKey && !domEvent.metaKey;
-      const k = domEvent.keyCode;
-
-      if (k === 13) { // Enter
+      if (data === '\r' || data === '\n' || data === '\r\n') { // Enter
         const cmd = lineBuffer;
         lineBuffer = '';
         histIdx = -1;
@@ -237,19 +234,19 @@
         term.write('\r\n');
         runCommand(cmd.trim());
 
-      } else if (k === 8) { // Backspace
+      } else if (data === '\x7f' || data === '\b') { // Backspace
         if (lineBuffer.length > 0) {
           lineBuffer = lineBuffer.slice(0, -1);
           term.write('\b \b');
         }
 
-      } else if (k === 38) { // Arrow Up — history
+      } else if (data === '\x1b[A') { // Arrow Up — history
         if (histIdx < cmdHistory.length - 1) {
           histIdx++;
           replaceInput(cmdHistory[histIdx]);
         }
 
-      } else if (k === 40) { // Arrow Down — history
+      } else if (data === '\x1b[B') { // Arrow Down — history
         if (histIdx > 0) {
           histIdx--;
           replaceInput(cmdHistory[histIdx]);
@@ -258,23 +255,40 @@
           replaceInput('');
         }
 
-      } else if (domEvent.ctrlKey && k === 67) { // Ctrl+C
+      } else if (data === '\x03') { // Ctrl+C
         term.write('^C');
         lineBuffer = '';
         writePrompt();
 
-      } else if (domEvent.ctrlKey && k === 76) { // Ctrl+L
+      } else if (data === '\x0c') { // Ctrl+L
         term.clear();
         lineBuffer = '';
         writePrompt();
 
-      } else if (domEvent.ctrlKey && k === 85) { // Ctrl+U — clear line
+      } else if (data === '\x15') { // Ctrl+U — clear line
         term.write('\b \b'.repeat(lineBuffer.length));
         lineBuffer = '';
 
-      } else if (printable) {
-        lineBuffer += key;
-        term.write(key);
+      } else {
+        // Ignore other escape sequences (like left/right arrows, home, end, etc.)
+        if (data.startsWith('\x1b')) {
+          return;
+        }
+
+        // Filter out non-printable control characters from the pasted or typed data
+        let cleanData = '';
+        for (let i = 0; i < data.length; i++) {
+          const char = data[i];
+          const code = char.charCodeAt(0);
+          if (code >= 32) {
+            cleanData += char;
+          }
+        }
+
+        if (cleanData) {
+          lineBuffer += cleanData;
+          term.write(cleanData);
+        }
       }
     });
 
