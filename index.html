@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ubuntu Terminal</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/xterm@5.3.0/css/xterm.css"
+  />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: radial-gradient(ellipse at center, #4a1a4a 0%, #1a0a1a 60%, #0a050a 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Ubuntu', 'Segoe UI', sans-serif;
+    }
+
+    .window {
+      width: min(960px, 100vw);
+      height: min(620px, 100vh);
+      display: flex;
+      flex-direction: column;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255,255,255,0.06);
+    }
+
+    .titlebar {
+      background: linear-gradient(180deg, #4a2348 0%, #3a1537 100%);
+      height: 34px;
+      display: flex;
+      align-items: center;
+      padding: 0 14px;
+      flex-shrink: 0;
+      border-bottom: 1px solid #1e0a1e;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .win-buttons {
+      display: flex;
+      gap: 8px;
+      margin-right: 12px;
+    }
+
+    .win-btn {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+      position: relative;
+      flex-shrink: 0;
+    }
+    .win-btn::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: rgba(0,0,0,0.2);
+      opacity: 0;
+      transition: opacity 0.1s;
+    }
+    .win-btn:hover::after { opacity: 1; }
+    .win-btn.close  { background: #ff5f57; box-shadow: 0 0 0 0.5px rgba(0,0,0,0.3); }
+    .win-btn.min    { background: #febc2e; box-shadow: 0 0 0 0.5px rgba(0,0,0,0.3); }
+    .win-btn.max    { background: #28c840; box-shadow: 0 0 0 0.5px rgba(0,0,0,0.3); }
+
+    .titlebar-title {
+      flex: 1;
+      text-align: center;
+      color: #c8a8c8;
+      font-size: 12.5px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+    }
+
+    .titlebar-spacer {
+      width: calc(3 * 13px + 2 * 8px + 12px);
+    }
+
+    .terminal-wrap {
+      flex: 1;
+      background: #300a24;
+      padding: 4px 6px 6px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .terminal-wrap .xterm {
+      height: 100%;
+      width: 100%;
+    }
+
+    .terminal-wrap .xterm-viewport::-webkit-scrollbar { width: 8px; }
+    .terminal-wrap .xterm-viewport::-webkit-scrollbar-thumb { background: #5a2a5a; border-radius: 4px; }
+    .terminal-wrap .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
+  </style>
+</head>
+<body>
+  <div class="window">
+    <div class="titlebar">
+      <div class="win-buttons">
+        <div class="win-btn close"></div>
+        <div class="win-btn min"></div>
+        <div class="win-btn max"></div>
+      </div>
+      <div class="titlebar-title" id="tab-title">user@ubuntu: ~</div>
+      <div class="titlebar-spacer"></div>
+    </div>
+    <div class="terminal-wrap">
+      <div id="terminal" style="height:100%;width:100%;"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/xterm@5.3.0/lib/xterm.js"></script>
+  <script src="https://unpkg.com/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js"></script>
+  <script>
+    /* ── Terminal init ── */
+    const term = new Terminal({
+      cursorBlink: true,
+      cursorStyle: 'block',
+      fontFamily: '"Ubuntu Mono", "DejaVu Sans Mono", "Courier New", monospace',
+      fontSize: 14,
+      lineHeight: 1.25,
+      scrollback: 2000,
+      theme: {
+        background:      '#300a24',
+        foreground:      '#eeeeec',
+        cursor:          '#eeeeec',
+        cursorAccent:    '#300a24',
+        selectionBackground: 'rgba(255,255,255,0.25)',
+        black:           '#2e3436',
+        red:             '#cc0000',
+        green:           '#4e9a06',
+        yellow:          '#c4a000',
+        blue:            '#3465a4',
+        magenta:         '#75507b',
+        cyan:            '#06989a',
+        white:           '#d3d7cf',
+        brightBlack:     '#555753',
+        brightRed:       '#ef2929',
+        brightGreen:     '#8ae234',
+        brightYellow:    '#fce94f',
+        brightBlue:      '#729fcf',
+        brightMagenta:   '#ad7fa8',
+        brightCyan:      '#34e2e2',
+        brightWhite:     '#eeeeec',
+      },
+    });
+
+    const fitAddon = new FitAddon.FitAddon();
+    term.loadAddon(fitAddon);
+    term.open(document.getElementById('terminal'));
+    fitAddon.fit();
+    term.focus();
+
+    window.addEventListener('resize', () => fitAddon.fit());
+
+    /* ── State ── */
+    const USERNAME  = 'user';
+    const HOSTNAME  = 'ubuntu';
+    const HOME_PATH = '/tmp/user-home';
+    let realCwd  = HOME_PATH;
+    let lineBuffer   = '';
+    let cmdHistory   = [];
+    let histIdx      = -1;
+    let busy         = false;
+
+    /* ── Helpers ── */
+    function cwdDisplay(path) {
+      if (path === HOME_PATH) return '~';
+      if (path.startsWith(HOME_PATH + '/')) return '~' + path.slice(HOME_PATH.length);
+      return path;
+    }
+
+    function writePrompt() {
+      const d = cwdDisplay(realCwd);
+      term.write(`\r\n\x1b[1;32m${USERNAME}@${HOSTNAME}\x1b[0m:\x1b[1;34m${d}\x1b[0m$ `);
+      document.getElementById('tab-title').textContent = `${USERNAME}@${HOSTNAME}: ${d}`;
+    }
+
+    /* ── Welcome banner ── */
+    term.writeln('\x1b[1;37mWelcome to Ubuntu 22.04.3 LTS (GNU/Linux 5.15.0-91-generic x86_64)\x1b[0m');
+    term.writeln('');
+    term.writeln(' * Documentation:  https://help.ubuntu.com');
+    term.writeln(' * Management:     https://landscape.canonical.com');
+    term.writeln(' * Support:        https://ubuntu.com/advantage');
+    term.writeln('');
+    term.writeln('  System information as of ' + new Date().toUTCString());
+    term.writeln('');
+    term.writeln('\x1b[90mType \x1b[1;37mhelp\x1b[0;90m for a list of available commands.\x1b[0m');
+    writePrompt();
+
+    /* ── Built-in help text ── */
+    const HELP_TEXT = [
+      '\x1b[1;37mAvailable commands:\x1b[0m',
+      '  \x1b[1;32mNavigation:\x1b[0m   ls, cd, pwd, find',
+      '  \x1b[1;32mFiles:\x1b[0m        cat, echo, touch, mkdir, cp, mv, rm',
+      '  \x1b[1;32mSystem:\x1b[0m       uname, date, whoami, id, env, ps, df, free',
+      '  \x1b[1;32mText:\x1b[0m         grep, sort, wc, head, tail, cut, tr, sed',
+      '  \x1b[1;32mNetwork:\x1b[0m      curl, wget',
+      '  \x1b[1;32mMisc:\x1b[0m         which, man, history, clear, exit',
+      '',
+    ].join('\r\n');
+
+    /* ── Input handler ── */
+    term.onKey(({ key, domEvent }) => {
+      if (busy) {
+        // Allow Ctrl+C to cancel
+        if (domEvent.ctrlKey && domEvent.keyCode === 67) {
+          term.writeln('^C');
+          busy = false;
+          lineBuffer = '';
+          writePrompt();
+        }
+        return;
+      }
+
+      const printable = !domEvent.altKey && !domEvent.ctrlKey && !domEvent.metaKey;
+      const k = domEvent.keyCode;
+
+      if (k === 13) { // Enter
+        const cmd = lineBuffer;
+        lineBuffer = '';
+        histIdx = -1;
+        if (cmd.trim()) {
+          cmdHistory.unshift(cmd);
+          if (cmdHistory.length > 200) cmdHistory.pop();
+        }
+        term.write('\r\n');
+        runCommand(cmd.trim());
+
+      } else if (k === 8) { // Backspace
+        if (lineBuffer.length > 0) {
+          lineBuffer = lineBuffer.slice(0, -1);
+          term.write('\b \b');
+        }
+
+      } else if (k === 38) { // Arrow Up — history
+        if (histIdx < cmdHistory.length - 1) {
+          histIdx++;
+          replaceInput(cmdHistory[histIdx]);
+        }
+
+      } else if (k === 40) { // Arrow Down — history
+        if (histIdx > 0) {
+          histIdx--;
+          replaceInput(cmdHistory[histIdx]);
+        } else {
+          histIdx = -1;
+          replaceInput('');
+        }
+
+      } else if (domEvent.ctrlKey && k === 67) { // Ctrl+C
+        term.write('^C');
+        lineBuffer = '';
+        writePrompt();
+
+      } else if (domEvent.ctrlKey && k === 76) { // Ctrl+L
+        term.clear();
+        lineBuffer = '';
+        writePrompt();
+
+      } else if (domEvent.ctrlKey && k === 85) { // Ctrl+U — clear line
+        term.write('\b \b'.repeat(lineBuffer.length));
+        lineBuffer = '';
+
+      } else if (printable) {
+        lineBuffer += key;
+        term.write(key);
+      }
+    });
+
+    function replaceInput(text) {
+      term.write('\b \b'.repeat(lineBuffer.length));
+      lineBuffer = text;
+      term.write(text);
+    }
+
+    /* ── Command runner ── */
+    async function runCommand(cmd) {
+      if (!cmd) { writePrompt(); return; }
+
+      // Pure client-side commands
+      if (cmd === 'clear') { term.clear(); writePrompt(); return; }
+      if (cmd === 'help')  { term.write(HELP_TEXT); writePrompt(); return; }
+      if (cmd === 'exit' || cmd === 'logout') {
+        term.writeln('logout');
+        term.writeln('\x1b[90mConnection to ubuntu closed.\x1b[0m');
+        return;
+      }
+      if (cmd === 'history') {
+        cmdHistory.slice().reverse().forEach((c, i) => {
+          term.writeln(`  ${String(i + 1).padStart(3)}  ${c}`);
+        });
+        writePrompt();
+        return;
+      }
+
+      busy = true;
+      try {
+        const res = await fetch('/.netlify/functions/terminal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ command: cmd, cwd: realCwd }),
+        });
+
+        if (!res.ok) {
+          term.writeln(`\x1b[31mbash: server error (${res.status})\x1b[0m`);
+          busy = false;
+          writePrompt();
+          return;
+        }
+
+        const data = await res.json();
+
+        if (data.cwd) realCwd = data.cwd;
+
+        const out = (data.output || '').replace(/\r?\n/g, '\r\n');
+        const err = (data.error  || '').replace(/\r?\n/g, '\r\n');
+
+        if (out) term.write(out);
+        if (err) term.write('\x1b[31m' + err + '\x1b[0m');
+
+      } catch (e) {
+        term.writeln('\x1b[31mbash: network error — is the function deployed?\x1b[0m');
+      }
+
+      busy = false;
+      writePrompt();
+    }
+  </script>
+</body>
+</html>
